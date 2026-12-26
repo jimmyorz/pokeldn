@@ -2,16 +2,29 @@
    Leave the PMU's rail, charger, power key and battery detection settings alone. */
 #include <stdatomic.h>
 #include "driver/gpio.h"
+#include "esp_timer.h"
+#include "nvs.h"
 #include "board_ws175c.h"
 
 #define PA 46
 
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t pmu;
-static atomic_bool mute_requested;
+enum { WS_NONE, WS_SOUND, WS_BATTERY };
+static atomic_int preview, pending;
+static bool show_battery = true;
+static const char *result, *prompt;
+static int64_t result_until;
 
 void ws175c_start(void)
 {
+    nvs_handle_t nvs;
+    uint8_t value;
+    show_battery = true;
+    if (nvs_open("ws175c", NVS_READONLY, &nvs) == ESP_OK) {
+        if (nvs_get_u8(nvs, "show_battery", &value) == ESP_OK) show_battery = value != 0;
+        nvs_close(nvs);
+    }
     gpio_set_level(PA, 0);
     gpio_set_direction(PA, GPIO_MODE_OUTPUT);
     const i2c_master_bus_config_t config = {
@@ -50,12 +63,69 @@ int ws175c_charge(bool *charging)
     return percent;
 }
 
-/* Let the display task write NVS, outside the button sampling loop. */
-bool ws175c_short_press(int64_t duration_ms)
+/* The LED task samples BOOT. Leave NVS and all panel state to the display task. */
+bool ws175c_button(bool pressed, int64_t now_ms)
 {
-    if (duration_ms < 2000) return true;
-    atomic_store(&mute_requested, true);
-    return false;
+    static int64_t down_ms = -1;
+    if (down_ms < 0) {
+        if (pressed) down_ms = now_ms;
+        return false;
+    }
+    const int64_t held = now_ms - down_ms;
+    const int action = held >= 4000 ? WS_BATTERY : held >= 2000 ? WS_SOUND : WS_NONE;
+    if (pressed) {
+        if (atomic_load(&preview) != action) atomic_store(&preview, action);
+        return false;
+    }
+    down_ms = -1;
+    atomic_store(&preview, WS_NONE);
+    if (action != WS_NONE) atomic_store(&pending, action);
+    return action == WS_NONE;
 }
 
-bool ws175c_take_mute(void) { return atomic_exchange(&mute_requested, false); }
+static bool take(int action)
+{
+    return atomic_compare_exchange_strong(&pending, &action, WS_NONE);
+}
+
+bool ws175c_take_mute(void) { return take(WS_SOUND); }
+bool ws175c_show_battery(void) { return show_battery; }
+
+static void notify(const char *text)
+{
+    result = text;
+    result_until = esp_timer_get_time() + 2000000;
+}
+
+void ws175c_sound_result(bool available, bool muted)
+{
+    notify(!available ? "Sound N/A" : muted ? "Sound OFF" : "Sound ON");
+}
+
+static const char *current_prompt(void)
+{
+    if (take(WS_BATTERY)) {
+        nvs_handle_t nvs;
+        bool saved = false;
+        if (nvs_open("ws175c", NVS_READWRITE, &nvs) == ESP_OK) {
+            saved = nvs_set_u8(nvs, "show_battery", !show_battery) == ESP_OK &&
+                    nvs_commit(nvs) == ESP_OK;
+            nvs_close(nvs);
+        }
+        if (saved) show_battery = !show_battery;
+        notify(!saved ? "Save failed" : show_battery ? "Battery ON" : "Battery OFF");
+    }
+    switch (atomic_load(&preview)) {
+    case WS_SOUND: return "Sound ON/OFF";
+    case WS_BATTERY: return "Battery ON/OFF";
+    default: return esp_timer_get_time() < result_until ? result : NULL;
+    }
+}
+
+bool ws175c_update_prompt(void)
+{
+    prompt = current_prompt();
+    return prompt != NULL;
+}
+
+const char *ws175c_prompt(void) { return prompt; }

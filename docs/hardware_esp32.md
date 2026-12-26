@@ -557,14 +557,23 @@ its OLED probe uses GPIO8 and GPIO9, the speaker's data and bit clock on this bo
 (`#000000`). It skips six hidden columns and dims the panel directly. This build leaves the
 touch controller and status LED unused.
 
-Release BOOT before two seconds to wake the screen and send BUTTON. Hold it for at least two
-seconds and release to toggle sound without sending BUTTON. The setting survives a restart.
-The ES8311 plays the same cues as the StickS3 at a DAC setting of -8 dB.
+BOOT acts on release. The setting prompts appear above the frame while the button is held.
+After release the panel shows the result for two seconds. Both settings survive a restart.
 
-While the screen is on, the firmware reads the AXP2101 every two seconds. The battery percentage
-appears above the frame, prefixed with `+` while charging or `!` at 10% or less when not charging.
-It stays hidden if the battery is absent or the reading is invalid. The firmware leaves the power
-key and charging settings unchanged.
+| Hold BOOT for | Action on release |
+|---|---|
+| Less than 2 seconds | Wake the screen and send BUTTON |
+| 2 to less than 4 seconds | Toggle sound |
+| 4 seconds or longer | Toggle the battery readout without changing sound |
+
+Neither long press sends BUTTON. The ES8311 plays the same cues as the StickS3 at a DAC setting
+of -8 dB.
+
+The battery readout is on by default. While the screen is on, the firmware checks the AXP2101
+every two seconds between prompts. A `+` before the percentage means charging. Hiding the readout
+still allows a low battery warning (e.g. `!10%`) at 10% or less when not charging. No percentage
+appears if the battery is absent or the reading is invalid. The power key, charging settings and
+USB supply detection are independent of the readout.
 
 If the AXP2101 reports a battery and no valid USB supply, the USB watchdog skips the restart
 on a stalled link. It re-arms when USB frames resume. Unplugging USB alone does not start a

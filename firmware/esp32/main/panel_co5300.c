@@ -115,22 +115,28 @@ static bool draw(const uint8_t *frame, int top, int height)
 static void battery(void)
 {
     static int64_t next;
-    static int last = -1;
-    int64_t now = esp_timer_get_time();
-    if (now < next) return;
-    next = now + 2000000;
-    bool charging;
-    int percent = ws175c_charge(&charging);
-    int key = percent + (charging ? 101 : 0);
-    if (key == last) return;
-    fb_clear(label);
-    if (percent >= 0) {
-        char text[12];
-        snprintf(text, sizeof(text), "%s%u%%", charging ? "+" : percent <= 10 ? "!" : "",
-                 (unsigned)(uint8_t)percent);
-        fb_text(label, (SCREEN_W - fb_text_width(text, 1)) / 2, 0, text);
+    static char last[16], charge[12];
+    const int64_t now = esp_timer_get_time();
+    const char *text = ws175c_prompt();
+    if (text) {
+        next = 0;   /* restore a fresh reading when the prompt expires */
+    } else {
+        if (now >= next) {
+            next = now + 2000000;
+            bool charging;
+            int percent = ws175c_charge(&charging);
+            bool low = !charging && percent >= 0 && percent <= 10;
+            charge[0] = 0;
+            if (percent >= 0 && (ws175c_show_battery() || low))
+                snprintf(charge, sizeof(charge), "%s%u%%", charging ? "+" : low ? "!" : "",
+                         (unsigned)(uint8_t)percent);
+        }
+        text = charge;
     }
-    if (draw(label, 71, 24)) last = key;
+    if (!strcmp(last, text)) return;
+    fb_clear(label);
+    if (*text) fb_text(label, (SCREEN_W - fb_text_width(text, 1)) / 2, 0, text);
+    if (draw(label, 71, 24)) snprintf(last, sizeof(last), "%s", text);
 }
 
 void panel_present(const uint8_t *frame)

@@ -116,17 +116,16 @@ static void led_task(void *arg)
         last_level = button_level;
         if (same_level == BUTTON_TICKS && pressed != (button_level == 0)) {
             pressed = button_level == 0;
-#ifdef POKELDN_DISPLAY_WS175C
-            static int64_t down_ms;
-            if (pressed) down_ms = now;
-            if (!pressed && ws175c_short_press(now - down_ms)) {
-#else
+#ifndef POKELDN_DISPLAY_WS175C
             if (pressed) {
-#endif
                 press_flash = 1;
                 if (s_button) s_button(++presses, esp_timer_get_time());
             }
+#endif
         }
+#ifdef POKELDN_DISPLAY_WS175C
+        if (ws175c_button(pressed, now) && s_button) s_button(++presses, esp_timer_get_time());
+#endif
         led_look_t look, host;
         uint32_t serial;
         taskENTER_CRITICAL(&s_lock);

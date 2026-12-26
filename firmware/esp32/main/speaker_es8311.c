@@ -166,5 +166,8 @@ void speaker_mute_button(void)
             nvs_close(nvs);
         }
     }
+#ifdef POKELDN_DISPLAY_WS175C
+    if (toggle) ws175c_sound_result(s_cues != NULL, s_muted);
+#endif
 #endif
 }
