@@ -26,6 +26,9 @@
 
 #include "ble.h"
 #include "wire.h"
+#ifdef POKELDN_DISPLAY_WS175C
+#include "board_ws175c.h"
+#endif
 
 #define WATCH_MAGIC 0x55534257u
 #define STALL_US 2000000
@@ -88,6 +91,9 @@ static void watch_task(void *arg)
     snap(healthy);   /* host bytes can arm the watch before the first observed SOF change */
     int64_t healthy_us = 0, last_change = esp_timer_get_time();
     uint32_t last_frame = *(volatile uint32_t *)USB_SERIAL_JTAG_FRAM_NUM_REG & 0x7ff;
+#ifdef POKELDN_DISPLAY_WS175C
+    bool detached = false;
+#endif
     bool armed = false;   /* a board on a charger sees no frame and no host byte: never restart it */
     uint32_t frames = 0, ticks = 0;
     for (;;) {
@@ -95,6 +101,9 @@ static void watch_task(void *arg)
         const int64_t now = esp_timer_get_time();
         if (frame != last_frame) {
             ++frames;
+#ifdef POKELDN_DISPLAY_WS175C
+            detached = false;
+#endif
             armed = true;
             last_frame = frame;
             last_change = now;
@@ -103,13 +112,22 @@ static void watch_task(void *arg)
         } else if (ble_linked() || wire_on_uart()) {
             last_change = now;   /* Bluetooth or the UART socket carries the link: a USB stall costs nothing */
         } else if ((armed || wire_cable_consumed()) && now - last_change > STALL_US) {
-            s_report.stalls = s_report.magic == WATCH_MAGIC ? s_report.stalls + 1 : 1;
-            s_report.healthy_us = healthy_us;
-            s_report.stalled_us = now;
-            memcpy(s_report.healthy, healthy, sizeof(healthy));
-            snap(s_report.stalled);
-            s_report.magic = WATCH_MAGIC;
-            esp_restart();
+#ifdef POKELDN_DISPLAY_WS175C
+            /* A new SOF re-arms the watch. A charger alone cannot produce one. */
+            if (detached || ws175c_on_battery()) {
+                detached = true;
+                last_change = now;
+            } else
+#endif
+            {
+                s_report.stalls = s_report.magic == WATCH_MAGIC ? s_report.stalls + 1 : 1;
+                s_report.healthy_us = healthy_us;
+                s_report.stalled_us = now;
+                memcpy(s_report.healthy, healthy, sizeof(healthy));
+                snap(s_report.stalled);
+                s_report.magic = WATCH_MAGIC;
+                esp_restart();
+            }
         }
 #ifdef POKELDN_USB_BEACON
         if (++ticks % 200 == 0) beacon(frames);

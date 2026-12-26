@@ -13,7 +13,13 @@
 #include "sfx.h"
 #include "speaker.h"
 
-#if defined(POKELDN_DISPLAY_STICKS3)
+#ifdef POKELDN_DISPLAY_WS175C
+#include "board_ws175c.h"
+#define BOARD_BUS ws175c_bus
+#define BOARD_AMPLIFIER ws175c_amplifier
+#define I2S_PINS .mclk = 16, .bclk = 9, .ws = 45, .dout = 8
+#define DAC_VOLUME 0xaf     /* -8 dB */
+#elif defined(POKELDN_DISPLAY_STICKS3)
 #include "board_sticks3.h"
 #define BOARD_BUS board_sticks3_bus
 #define BOARD_AMPLIFIER board_sticks3_amplifier
@@ -142,10 +148,16 @@ void speaker_play(uint8_t cue)
 /* The display's 50 ms frame debounces it. */
 void speaker_mute_button(void)
 {
+#if defined(MUTE_GPIO) || defined(POKELDN_DISPLAY_WS175C)
 #ifdef MUTE_GPIO
     static bool was_down;
     const bool down = !gpio_get_level(MUTE_GPIO);
-    if (down && !was_down && s_cues) {
+    const bool toggle = down && !was_down;
+    was_down = down;
+#else
+    const bool toggle = ws175c_take_mute();
+#endif
+    if (toggle && s_cues) {
         s_muted = !s_muted;
         speaker_play(SOUND_LINKED);   /* heard only when the sounds are back on */
         nvs_handle_t nvs;
@@ -154,6 +166,5 @@ void speaker_mute_button(void)
             nvs_close(nvs);
         }
     }
-    was_down = down;
 #endif
 }

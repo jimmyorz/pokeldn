@@ -13,6 +13,9 @@
 #include "freertos/task.h"
 
 #include "led.h"
+#ifdef POKELDN_DISPLAY_WS175C
+#include "board_ws175c.h"
+#endif
 
 #if CONFIG_IDF_TARGET_ESP32 && defined(POKELDN_DISPLAY_E32R40T)
 #define LED_GPIO 17     /* the E32R40T's blue RGB LED, lit while low: GPIO2 is its LCD's DC */
@@ -20,7 +23,7 @@
 #elif CONFIG_IDF_TARGET_ESP32 && !defined(POKELDN_DISPLAY_IDEASPARK19) && !defined(POKELDN_DISPLAY_ATOMECHO)
 #define LED_GPIO 2
 #define LED_INVERT 0
-#elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI) && !defined(POKELDN_DISPLAY_STICKS3)
+#elif CONFIG_IDF_TARGET_ESP32S3 && !defined(POKELDN_DISPLAY_SZPI) && !defined(POKELDN_DISPLAY_STICKS3) && !defined(POKELDN_DISPLAY_WS175C)
 #define LED_GPIO 21     /* the XIAO ESP32S3's yellow LED, lit while low */
 #define LED_INVERT 1
 #elif CONFIG_IDF_TARGET_ESP32C6
@@ -113,7 +116,13 @@ static void led_task(void *arg)
         last_level = button_level;
         if (same_level == BUTTON_TICKS && pressed != (button_level == 0)) {
             pressed = button_level == 0;
+#ifdef POKELDN_DISPLAY_WS175C
+            static int64_t down_ms;
+            if (pressed) down_ms = now;
+            if (!pressed && ws175c_short_press(now - down_ms)) {
+#else
             if (pressed) {
+#endif
                 press_flash = 1;
                 if (s_button) s_button(++presses, esp_timer_get_time());
             }
