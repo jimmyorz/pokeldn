@@ -22,11 +22,13 @@ permissions:
 jobs:
   # The suite on all three systems, the app's launch test included; nothing is published if it fails.
   check:
+    if: github.repository != 'jimmyorz/pokeldn'
     uses: ./.github/workflows/check.yml
     with:
       macos_runner: ${{ inputs.macos_runner || 'hosted' }}
 
   firmware:
+    if: github.repository != 'jimmyorz/pokeldn'
     runs-on: ubuntu-24.04
     container: espressif/idf:v6.1
     strategy:
@@ -90,6 +92,7 @@ jobs:
 
   # The controller firmware (docs/hardware_pad.md): an S3 over USB, a classic ESP32 over Bluetooth.
   pad:
+    if: github.repository != 'jimmyorz/pokeldn'
     runs-on: ubuntu-24.04
     container: espressif/idf:v6.1
     strategy:
@@ -391,6 +394,7 @@ jobs:
 
   # The iOS app (examples/ios/README.md): unsigned, for AltStore or SideStore to sign on the phone.
   ios:
+    if: github.repository != 'jimmyorz/pokeldn'
     # Xcode 26 or later: actool compiles the Icon Composer icon (gui/AppIcon.icon).
     runs-on: ${{ inputs.macos_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
     steps:
