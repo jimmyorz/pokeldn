@@ -534,6 +534,46 @@ command. GPIO21 is its reset, so this build has no LED. The codec plays the szpi
 To flash by hand, hold the power button until the green LED blinks, then release. A contributor's
 StickS3 shows the scenes, plays the cues and has traded with a Switch.
 
+### The Waveshare ESP32-S3-Touch-AMOLED-1.75C
+
+The [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C)
+has an ESP32-S3R8, 32 MB flash, 8 MB PSRAM and a round 466x466 AMOLED. The host link is the S3's
+native USB. Both battery options use the same image.
+
+Set `POKELDN_DISPLAY=WS175C` in the environment before [building](#building-and-flashing) for
+`esp32s3`. Flash the merged `pokeldn-radio-ws175c.bin` at `0x0`. Avoid the generic S3 image:
+its OLED probe uses GPIO8 and GPIO9, the speaker's data and bit clock on this board.
+
+| part | pins |
+|---|---|
+| CO5300 on SPI2, QSPI at 40 MHz | D0–D3 on GPIO4–7, SCLK 38, CS 12, RST 1 |
+| AXP2101 at `0x34` and ES8311 at `0x18`, shared I2C | SDA 15, SCL 14 |
+| ES8311, I2S | MCLK 16, BCLK 9, WS 45, DOUT 8 |
+| Speaker amplifier | GPIO46, active high |
+| BOOT | GPIO0, active low |
+| PWR | AXP2101 PWRON |
+
+`panel_co5300.c` centres the 128x64 frame at 3x (384x192), with `#47AEFA` on pure black
+(`#000000`). It skips six hidden columns and dims the panel directly. This build leaves the
+touch controller and status LED unused.
+
+Release BOOT before two seconds to wake the screen and send BUTTON. Hold it for at least two
+seconds and release to toggle sound without sending BUTTON. The setting survives a restart.
+The ES8311 plays the same cues as the StickS3 at a DAC setting of -8 dB.
+
+While the screen is on, the firmware reads the AXP2101 every two seconds. The battery percentage
+appears above the frame, prefixed with `+` while charging or `!` at 10% or less when not charging.
+It stays hidden if the battery is absent or the reading is invalid. The firmware leaves the power
+key and charging settings unchanged.
+
+If the AXP2101 reports a battery and no valid USB supply, the USB watchdog skips the restart
+on a stalled link. It re-arms when USB frames resume. Unplugging USB alone does not start a
+[portable beacon](#portable-beacon). Start it before unplugging, or boot with a stored image
+and no host commands for the first three seconds.
+
+The firmware builds with ESP-IDF v6.1. Display, audio, battery operation and Switch communication
+still need verification on the board.
+
 ### The Atom Echo
 
 The M5Stack Atom Echo (ESP32-PICO-D4) has an NS4168 I2S speaker amplifier wired to BCLK GPIO19,
