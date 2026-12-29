@@ -1,0 +1,54 @@
+name: Waveshare ESP32-S3-Touch-AMOLED-1.75C (Touch Distribution)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ws175c:
+    if: github.ref == 'refs/heads/feature/waveshare-amoled-175c'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: espressif/idf:v6.1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/feature/waveshare-touch-distribution
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Integrate upstream main in this workspace only
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test -s firmware/esp32/main/distribution_ws175c.c
+          fork=$(git rev-parse HEAD)
+          git fetch --no-tags https://github.com/Decryptu/pokeldn.git refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          printf 'fork=%s\nupstream=%s\n' "$fork" "$upstream" | tee revisions.txt
+          cat revisions.txt >> "$GITHUB_STEP_SUMMARY"
+          if ! git -c user.name=CI -c user.email=ci@localhost merge --no-commit --no-ff "$upstream"; then
+            git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Build WS175C only
+        env:
+          POKELDN_DISPLAY: WS175C
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd firmware/esp32
+          idf.py set-target esp32s3
+          idf.py build
+          idf.py merge-bin -o "$GITHUB_WORKSPACE/pokeldn-radio-ws175c-touch.bin"
+          cd "$GITHUB_WORKSPACE"
+          test -s pokeldn-radio-ws175c-touch.bin
+          sha256sum pokeldn-radio-ws175c-touch.bin >> revisions.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pokeldn-radio-ws175c-touch
+          if-no-files-found: error
+          path: |
+            pokeldn-radio-ws175c-touch.bin
+            revisions.txt
