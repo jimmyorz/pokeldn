@@ -320,15 +320,14 @@ block in `select` inside that loop; wait with `trio.lowlevel.wait_readable` unde
 ## The board's LED and buttons
 
 The LED is GPIO2 on classic ESP32, GPIO21 inverted on S3, GPIO15 inverted on C6; the S2 and C3 firmware
-leave LED pins alone. BOOT is GPIO0 on classic ESP32 and S3, GPIO9 on C3 and C6. By default, each
-press sends BUTTON (`0x8E`), flashes the LED and wakes the screen. On the
-[Waveshare 1.75C](#the-waveshare-esp32-s3-touch-amoled-175c), only a press shorter than 2 seconds
-sends BUTTON on release and wakes the screen. Holding BOOT for 2 seconds or more changes a
-setting on release without sending BUTTON.
-
-On the ELEGOO ESP-32 Type-C board (CP2102, ESP32-D0WD-V3, unbranded PCB-antenna module) the red LED
-is the power rail and the blue one GPIO2.
+leave LED pins alone. BOOT is GPIO0 on classic ESP32 and S3, GPIO9 on C3 and C6; each press sends
+BUTTON (`0x8E`), flashes the LED and wakes the screen. On the ELEGOO ESP-32 Type-C board (CP2102,
+ESP32-D0WD-V3, unbranded PCB-antenna module) the red LED is the power rail and the blue one GPIO2.
 GPIO2 and GPIO0 are strapping pins; the firmware drives GPIO2 only after boot.
+
+On the [Waveshare 1.75C](#the-waveshare-esp32-s3-touch-amoled-175c),
+BOOT acts on release and only short presses send BUTTON.
+The status LED is unused.
 
 The LED runs LEDC PWM (13 bits, 5 kHz) every 10 ms with gamma 2.2 and 150 ms crossfades.
 
