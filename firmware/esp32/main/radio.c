@@ -27,9 +27,7 @@
 #include "led.h"
 #include "private_wifi.h"
 #include "usbwatch.h"
-#ifdef POKELDN_DISPLAY_WS175C
-#include "board_ws175c.h"
-#endif
+#include "board_controls.h"
 #include "ble.h"
 #include "wire.h"
 
@@ -1159,9 +1157,7 @@ void app_main(void)
 #endif
     beacon_load();   /* before the wire answers: a host's first BEACON QUERY must see the stored image */
     wire_start(command);
-#ifdef POKELDN_DISPLAY_WS175C
-    ws175c_start();
-#endif
+    board_controls_start();   /* shared bus and PMU before USB watch and BOOT sampling */
     usbwatch_start();
     led_start(led_state, button_pressed);
     display_start(display_state);

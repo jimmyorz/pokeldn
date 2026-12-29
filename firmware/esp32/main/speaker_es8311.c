@@ -1,5 +1,5 @@
-/* An ES8311 codec on I2C 0x18 and I2S at 16 kHz, on the szpi board and the StickS3; each board's pins,
-   bus and amplifier are below [xiaozhi-esp32 boards/lckfb/szpi-esp32s3 and m5stack/stick-s3]. Register
+/* An ES8311 codec on I2C 0x18 and I2S at 16 kHz, with board-specific pins, bus and amplifier.
+   See xiaozhi-esp32 boards/lckfb/szpi-esp32s3 and m5stack/stick-s3. Register
    values follow Espressif's es8311 driver for slave mode, 16 bits, MCLK 256 fs [esp-bsp
    components/es8311]. */
 #include "driver/gpio.h"
@@ -17,6 +17,8 @@
 #include "board_ws175c.h"
 #define BOARD_BUS ws175c_bus
 #define BOARD_AMPLIFIER ws175c_amplifier
+#define BOARD_MUTE_EVENT ws175c_take_mute
+#define BOARD_MUTE_RESULT ws175c_sound_result
 #define I2S_PINS .mclk = 16, .bclk = 9, .ws = 45, .dout = 8
 #define DAC_VOLUME 0xaf     /* -8 dB */
 #elif defined(POKELDN_DISPLAY_STICKS3)
@@ -25,6 +27,7 @@
 #define BOARD_AMPLIFIER board_sticks3_amplifier
 #define I2S_PINS .mclk = 18, .bclk = 17, .ws = 15, .dout = 14
 #define DAC_VOLUME 0xb7     /* -4 dB: the stick's speaker is small */
+#define BOARD_MUTE_EVENT mute_pressed
 #define MUTE_GPIO 12        /* KEY2, the side button: low while pressed */
 #else
 #include "board_szpi.h"
@@ -145,19 +148,23 @@ void speaker_play(uint8_t cue)
     if (s_cues && !s_muted && cue != SOUND_NONE && cue < SOUNDS) xQueueSend(s_cues, &cue, 0);
 }
 
-/* The display's 50 ms frame debounces it. */
-void speaker_mute_button(void)
-{
-#if defined(MUTE_GPIO) || defined(POKELDN_DISPLAY_WS175C)
 #ifdef MUTE_GPIO
+/* The display's 50 ms frame debounces the side button. */
+static bool mute_pressed(void)
+{
     static bool was_down;
     const bool down = !gpio_get_level(MUTE_GPIO);
-    const bool toggle = down && !was_down;
+    const bool pressed = down && !was_down;
     was_down = down;
-#else
-    const bool toggle = ws175c_take_mute();
+    return pressed;
+}
 #endif
-    if (toggle && s_cues) {
+
+void speaker_mute_button(void)
+{
+#ifdef BOARD_MUTE_EVENT
+    if (!BOARD_MUTE_EVENT()) return;
+    if (s_cues) {
         s_muted = !s_muted;
         speaker_play(SOUND_LINKED);   /* heard only when the sounds are back on */
         nvs_handle_t nvs;
@@ -166,8 +173,8 @@ void speaker_mute_button(void)
             nvs_close(nvs);
         }
     }
-#ifdef POKELDN_DISPLAY_WS175C
-    if (toggle) ws175c_sound_result(s_cues != NULL, s_muted);
+#ifdef BOARD_MUTE_RESULT
+    BOARD_MUTE_RESULT(s_cues != NULL, s_muted);
 #endif
 #endif
 }

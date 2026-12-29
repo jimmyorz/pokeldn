@@ -4,6 +4,7 @@
 #include "driver/gpio.h"
 #include "esp_timer.h"
 #include "nvs.h"
+#include "board_controls.h"
 #include "board_ws175c.h"
 
 #define PA 46
@@ -16,7 +17,7 @@ static bool show_battery = true;
 static const char *result, *prompt;
 static int64_t result_until;
 
-void ws175c_start(void)
+void board_controls_start(void)
 {
     nvs_handle_t nvs;
     uint8_t value;
@@ -47,8 +48,10 @@ static bool read_pmu(uint8_t reg, uint8_t *out, size_t size)
     return pmu && i2c_master_transmit_receive(pmu, &reg, 1, out, size, 30) == ESP_OK;
 }
 
-bool ws175c_on_battery(void)
+bool board_usb_detached(bool was_detached)
 {
+    /* VBUS may return on a charger. Only new USB frames prove a host is back. */
+    if (was_detached) return true;
     uint8_t status;
     return read_pmu(0, &status, 1) && (status & 0x28) == 0x08; /* battery present, no good VBUS */
 }
@@ -64,11 +67,12 @@ int ws175c_charge(bool *charging)
 }
 
 /* The LED task samples BOOT. Leave NVS and all panel state to the display task. */
-bool ws175c_button(bool pressed, int64_t now_ms)
+bool board_button_event(bool pressed, bool changed, int64_t now_ms)
 {
-    static int64_t down_ms = -1;
-    if (down_ms < 0) {
-        if (pressed) down_ms = now_ms;
+    static int64_t down_ms;
+    if (!pressed && !changed) return false;
+    if (changed && pressed) {
+        down_ms = now_ms;
         return false;
     }
     const int64_t held = now_ms - down_ms;
@@ -77,7 +81,6 @@ bool ws175c_button(bool pressed, int64_t now_ms)
         if (atomic_load(&preview) != action) atomic_store(&preview, action);
         return false;
     }
-    down_ms = -1;
     atomic_store(&preview, WS_NONE);
     if (action != WS_NONE) atomic_store(&pending, action);
     return action == WS_NONE;
@@ -122,7 +125,7 @@ static const char *current_prompt(void)
     }
 }
 
-bool ws175c_update_prompt(void)
+bool board_update_prompt(void)
 {
     prompt = current_prompt();
     return prompt != NULL;

@@ -13,9 +13,7 @@
 #include "freertos/task.h"
 
 #include "led.h"
-#ifdef POKELDN_DISPLAY_WS175C
-#include "board_ws175c.h"
-#endif
+#include "board_controls.h"
 
 #if CONFIG_IDF_TARGET_ESP32 && defined(POKELDN_DISPLAY_E32R40T)
 #define LED_GPIO 17     /* the E32R40T's blue RGB LED, lit while low: GPIO2 is its LCD's DC */
@@ -114,18 +112,12 @@ static void led_task(void *arg)
         const int button_level = gpio_get_level(BUTTON_GPIO);
         same_level = button_level == last_level ? same_level + 1 : 0;
         last_level = button_level;
-        if (same_level == BUTTON_TICKS && pressed != (button_level == 0)) {
-            pressed = button_level == 0;
-#ifndef POKELDN_DISPLAY_WS175C
-            if (pressed) {
-                press_flash = 1;
-                if (s_button) s_button(++presses, esp_timer_get_time());
-            }
-#endif
+        const bool changed = same_level == BUTTON_TICKS && pressed != (button_level == 0);
+        if (changed) pressed = button_level == 0;
+        if (board_button_event(pressed, changed, now)) {
+            if (pressed) press_flash = 1;
+            if (s_button) s_button(++presses, esp_timer_get_time());
         }
-#ifdef POKELDN_DISPLAY_WS175C
-        if (ws175c_button(pressed, now) && s_button) s_button(++presses, esp_timer_get_time());
-#endif
         led_look_t look, host;
         uint32_t serial;
         taskENTER_CRITICAL(&s_lock);

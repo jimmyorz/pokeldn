@@ -8,9 +8,7 @@
 
 #include "display.h"
 #include "panel.h"
-#ifdef POKELDN_DISPLAY_WS175C
-#include "board_ws175c.h"
-#endif
+#include "board_controls.h"
 #include "screen.h"
 #if POKELDN_SPEAKER
 #include "speaker.h"
@@ -46,9 +44,7 @@ static void display_task(void *arg)
         speaker_mute_button();
         speaker_play(scene_sound());
 #endif
-#ifdef POKELDN_DISPLAY_WS175C
-        if (ws175c_update_prompt()) power = SCENE_ON;
-#endif
+        if (board_update_prompt()) power = SCENE_ON;
         /* The frame goes before the panel lights, so waking never shows the last one. */
         if (power != SCENE_OFF) panel_present(s_frame);
         if (power != s_power && panel_power(power))
