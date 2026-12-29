@@ -1,4 +1,5 @@
 name: Waveshare ESP32-S3-Touch-AMOLED-1.75C
+run-name: WS175C · ${{ github.ref_name }}
 on:
   workflow_dispatch:
 
@@ -7,7 +8,11 @@ permissions:
 
 jobs:
   ws175c:
-    if: github.ref == 'refs/heads/feature/waveshare-amoled-175c'
+    if: >-
+      github.ref == 'refs/heads/feature/waveshare-amoled-175c' ||
+      github.ref == 'refs/heads/feature/waveshare-touch-distribution'
+    env:
+      FW_NAME: ${{ github.ref_name == 'feature/waveshare-touch-distribution' && 'pokeldn-radio-ws175c-touch' || 'pokeldn-radio-ws175c' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container: espressif/idf:v6.1
@@ -24,7 +29,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --no-tags https://github.com/Decryptu/pokeldn.git refs/heads/main
           upstream=$(git rev-parse FETCH_HEAD)
-          printf 'fork=%s\nupstream=%s\n' "$GITHUB_SHA" "$upstream" | tee revisions.txt
+          printf 'branch=%s\nfork=%s\nupstream=%s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA" "$upstream" | tee revisions.txt
           cat revisions.txt >> "$GITHUB_STEP_SUMMARY"
           if ! git -c user.name=CI -c user.email=ci@localhost merge --no-commit --no-ff "$upstream"; then
             git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
@@ -38,14 +43,14 @@ jobs:
           cd firmware/esp32
           idf.py set-target esp32s3
           idf.py build
-          idf.py merge-bin -o "$GITHUB_WORKSPACE/pokeldn-radio-ws175c.bin"
+          idf.py merge-bin -o "$GITHUB_WORKSPACE/$FW_NAME.bin"
           cd "$GITHUB_WORKSPACE"
-          test -s pokeldn-radio-ws175c.bin
-          sha256sum pokeldn-radio-ws175c.bin >> revisions.txt
+          test -s "$FW_NAME.bin"
+          sha256sum "$FW_NAME.bin" >> revisions.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: pokeldn-radio-ws175c
+          name: ${{ env.FW_NAME }}
           if-no-files-found: error
           path: |
-            pokeldn-radio-ws175c.bin
+            ${{ env.FW_NAME }}.bin
             revisions.txt
