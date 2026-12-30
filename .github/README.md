@@ -33,6 +33,43 @@ and flash it at `0x0` with esptool.
 
 For supported games, app setup and usage, see the [original project](https://github.com/Decryptu/pokeldn).
 
+## WS175C controls
+
+### Auto Distribution
+
+| Firmware | Gesture or condition | Result |
+|---|---|---|
+| Touch | Tap once when the screen is off. | Wakes the screen. |
+| Touch | Swipe left or right while idle. | Opens **Auto Distribution** and starts broadcasting the stored gift. |
+| Touch | Swipe back. If a console is connected, wait for it to disconnect first. | Stops broadcasting and keeps the stored gift. |
+| Non-touch | A gift is stored and the board receives no host command within 3 seconds of power-on. | Starts broadcasting automatically (standard upstream pokeldn behavior). |
+
+### Buttons (both versions)
+
+**PWR (Power Button)**
+
+| Hold PWR for | Action |
+|---|---|
+| About 2 seconds, until the board starts | Power on. |
+| Just over 6 seconds (default AXP2101 threshold) | Power off. |
+
+Exact timing and shutdown behavior depend on the board’s AXP2101 power settings.
+
+**BOOT**
+
+Hold BOOT until the desired prompt appears, then release to apply the setting.
+
+| Hold BOOT for | Action on release |
+|---|---|
+| Less than 2 seconds | Wake the screen and send a button press to pokeldn. |
+| 2 to under 4 seconds | Toggle sound (`Sound ON/OFF`). |
+| 4 seconds or more | Show or hide the battery percentage (`Battery ON/OFF`) without changing sound. |
+
+Both settings are saved across restarts.
+
+See the [WS175C hardware guide](../docs/hardware_esp32.md#the-waveshare-esp32-s3-touch-amoled-175c)
+for details on the display, battery indicators and power management.
+
 ## Credits
 
 - pokeldn by [Decryptu and contributors](https://github.com/Decryptu/pokeldn#credits)
