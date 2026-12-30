@@ -2,19 +2,25 @@ name: Waveshare ESP32-S3-Touch-AMOLED-1.75C
 run-name: WS175C · ${{ github.ref_name }}
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: Firmware to build (plugin_build always builds both)
+        type: choice
+        options: [both, ws175c, ws175c-notouch]
+        default: both
+      plugin_build:
+        description: Prepare both firmware images with a four-part version (no Release)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   ws175c:
-    if: >-
-      github.ref == 'refs/heads/feature/waveshare-amoled-175c' ||
-      github.ref == 'refs/heads/feature/waveshare-touch-distribution'
-    env:
-      FW_NAME: ${{ github.ref_name == 'feature/waveshare-touch-distribution' && 'pokeldn-radio-ws175c-touch' || 'pokeldn-radio-ws175c' }}
+    if: github.repository == 'jimmyorz/pokeldn' && github.ref == 'refs/heads/feature/waveshare-amoled-175c'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container: espressif/idf:v6.1
     defaults:
       run:
@@ -37,20 +43,37 @@ jobs:
           fi
       - name: Build WS175C only
         env:
-          POKELDN_DISPLAY: WS175C
+          VARIANT: ${{ inputs.variant }}
         run: |
           . "$IDF_PATH/export.sh"
           cd firmware/esp32
-          idf.py set-target esp32s3
-          idf.py build
-          idf.py merge-bin -o "$GITHUB_WORKSPACE/$FW_NAME.bin"
-          cd "$GITHUB_WORKSPACE"
-          test -s "$FW_NAME.bin"
-          sha256sum "$FW_NAME.bin" >> revisions.txt
+          if [[ "${{ inputs.plugin_build }}" == true ]]; then
+            VARIANT=both
+            base=$(cat version.txt)
+            [[ "$base" =~ ^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$ ]]
+            [[ "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
+            (( ${#base} + 1 + ${#GITHUB_RUN_NUMBER} <= 31 ))
+            printf '%s.%s\n' "$base" "$GITHUB_RUN_NUMBER" > version.txt
+            printf 'plugin_run=%s.%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_WORKSPACE/revisions.txt"
+          fi
+          case "$VARIANT" in
+            ws175c|ws175c-notouch) variants=("$VARIANT") ;;
+            both) variants=(ws175c ws175c-notouch) ;;
+            *) exit 1 ;;
+          esac
+          for variant in "${variants[@]}"; do
+            export POKELDN_DISPLAY="WS175C${variant#ws175c}"
+            build_dir="build/$variant"
+            image="pokeldn-radio-$variant.bin"
+            idf.py -B "$build_dir" set-target esp32s3
+            idf.py -B "$build_dir" build
+            idf.py -B "$build_dir" merge-bin -o "$GITHUB_WORKSPACE/$image"
+            (cd "$GITHUB_WORKSPACE" && test -s "$image" && sha256sum "$image" >> revisions.txt)
+          done
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.FW_NAME }}
+          name: pokeldn-radio-ws175c${{ !inputs.plugin_build && inputs.variant == 'ws175c-notouch' && '-notouch' || '' }}
           if-no-files-found: error
           path: |
-            ${{ env.FW_NAME }}.bin
+            pokeldn-radio-ws175c*.bin
             revisions.txt

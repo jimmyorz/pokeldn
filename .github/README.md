@@ -5,11 +5,31 @@ This fork adapts [pokeldn](https://github.com/Decryptu/pokeldn) for the
 with a round AMOLED display and onboard speaker. The same firmware supports
 USB power with or without a battery.
 
-## Firmware
+## Installation
 
-Run **Actions → Waveshare ESP32-S3-Touch-AMOLED-1.75C → Run workflow**
-on `feature/waveshare-amoled-175c`. Extract the artifact and use esptool to
-flash `pokeldn-radio-ws175c.bin` at `0x0` instead of the generic ESP32-S3 firmware.
+### Install via pokeldn (recommended)
+
+Add this URL in **Plugins → Sources**.
+
+```text
+https://raw.githubusercontent.com/jimmyorz/pokeldn/refs/heads/feature/waveshare-amoled-175c/pokeldn-source.json
+```
+
+1. In **Browse**, install and enable **WS175C Firmware** by jimmyorz.
+2. Connect the board via USB.
+3. In **Board**, choose **Touch** or **Non-touch** for the Waveshare 1.75C and confirm installation.
+
+After updating the plugin, open **Board** to update the firmware separately.
+
+### Manual installation
+
+Download one merged image from [Releases](https://github.com/jimmyorz/pokeldn/releases)
+and flash it at `0x0` with esptool.
+
+| Image | Distribution |
+|---|---|
+| `pokeldn-radio-ws175c.bin` | Swipe to the second page to start. |
+| `pokeldn-radio-ws175c-notouch.bin` | A stored gift starts broadcasting after three seconds without a host command. |
 
 For supported games, app setup and usage, see the [original project](https://github.com/Decryptu/pokeldn).
 

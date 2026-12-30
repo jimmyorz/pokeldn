@@ -1,5 +1,5 @@
 /* Waveshare 1.75C, CO5300 in 1-1-4 mode. Coordinates include the six hidden
-   columns used by Waveshare's 01_HelloWorld example. No touch controller. */
+   columns used by Waveshare's 01_HelloWorld example. */
 #include <stdio.h>
 #include <string.h>
 #include "driver/gpio.h"
@@ -9,6 +9,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "board_ws175c.h"
+#if POKELDN_TOUCH_DISTRIBUTION
+#include "distribution_ws175c.h"
+#endif
 #include "panel.h"
 #include "scene.h"
 #include "screen.h"
@@ -139,9 +142,45 @@ static void battery(void)
     if (draw(label, 71, 24)) snprintf(last, sizeof(last), "%s", text);
 }
 
+#if POKELDN_TOUCH_DISTRIBUTION
+/* Two small bands outside the original frame. Keep the stored gift's
+   artwork, name and delivery animation in the centre. */
+static void navigation(enum ws_page page)
+{
+    static int last = -1;
+    if (last == (int)page) return;
+    fb_clear(label);
+    if (page != WS_HOME) {
+        const char *title = "Auto Distribution";
+        fb_text(label, (SCREEN_W - fb_text_width(title, 1)) / 2, 0, title);
+    }
+    if (!draw(label, 105, 24)) return;
+    fb_clear(label);
+    if (page == WS_LIVE) {
+        const char *status = "Broadcasting";
+        fb_text(label, (SCREEN_W - fb_text_width(status, 1)) / 2, 0, status);
+    }
+    fb_circle(label, 59, 14, 2, page == WS_HOME, true);
+    fb_circle(label, 69, 14, 2, page != WS_HOME, true);
+    if (draw(label, 343, 54)) last = page;
+}
+
+#endif
+
 void panel_present(const uint8_t *frame)
 {
     battery();
+#if POKELDN_TOUCH_DISTRIBUTION
+    enum ws_page page = ws175c_page();
+    navigation(page);
+    if (page != WS_HOME && page != WS_LIVE) {
+        const char *msg = page == WS_EMPTY ? "No Gift Stored" :
+                          page == WS_ERROR ? "Start Failed" : "Starting...";
+        fb_clear(label);
+        fb_text(label, (SCREEN_W - fb_text_width(msg, 1)) / 2, 28, msg);
+        frame = label;
+    }
+#endif
     if (valid && !memcmp(frame, shown, sizeof(shown))) return;
     valid = draw(frame, TOP, HEIGHT);
     if (valid) memcpy(shown, frame, sizeof(shown));

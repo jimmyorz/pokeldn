@@ -39,6 +39,7 @@ static void display_task(void *arg)
         }
         scene_radio_t state = {0};
         if (s_state) s_state(&state);
+        state.presses += board_touch_wakes(s_power == SCENE_OFF);   /* no wire BUTTON */
         uint8_t power = scene_draw(s_frame, &state, now);
 #if POKELDN_SPEAKER
         speaker_mute_button();

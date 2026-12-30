@@ -28,6 +28,9 @@
 #include "private_wifi.h"
 #include "usbwatch.h"
 #include "board_controls.h"
+#if POKELDN_TOUCH_DISTRIBUTION
+#include "distribution_ws175c.h"
+#endif
 #include "ble.h"
 #include "wire.h"
 
@@ -751,8 +754,8 @@ static void send_info(void)
 
 static _Atomic int64_t s_host_seen;   /* when the host last sent a command */
 
-/* The portable beacon: with no command in BEACON_GRACE_US after boot, the stored image's access point
-   comes up and its advertisements cycle; a host command that takes the radio ends it.
+/* The portable beacon starts after BEACON_GRACE_US without a host command.
+   Touch distribution waits for a swipe or an explicit host start instead.
    docs/hardware_esp32.md, Portable beacon. */
 #define BEACON_GRACE_US 3000000
 enum { BEACON_WRITE = 0, BEACON_COMMIT = 1, BEACON_ERASE = 2, BEACON_START = 3, BEACON_QUERY = 4 };
@@ -817,7 +820,9 @@ static void gift_run(const advert_image_t *image)
     if (!memory) {
         wire_log("gift host: no image or no memory");
         atomic_fetch_add(&s_led_alarm, 1);
+#if !POKELDN_TOUCH_DISTRIBUTION
         while (atomic_load(&s_beacon_on) && atomic_load(&s_mode) == MODE_AP) vTaskDelay(pdMS_TO_TICKS(100));
+#endif
         return;
     }
     wire_log("gift host: %u bytes; heap %u free, %u in one block", (unsigned)gift_host_size(),
@@ -907,6 +912,10 @@ static esp_err_t beacon_start(void)
     if (!s_gift_inbox) s_gift_inbox = xQueueCreate(32, sizeof(gift_item_t *));
     /* The gift host's datagram path takes about 5 KB of stack (gift_pia.c). */
     if (!s_beacon_task) xTaskCreatePinnedToCore(beacon_task, "beacon", 12288, NULL, 4, &s_beacon_task, 0);
+#if POKELDN_TOUCH_DISTRIBUTION
+    if (!s_beacon_task || !s_gift_inbox) return ESP_ERR_NO_MEM;
+    atomic_store(&s_beacon_busy, true);   /* include time waiting for the worker to run */
+#endif
     atomic_store(&s_beacon_on, true);
     xTaskNotifyGive(s_beacon_task);
     return ESP_OK;
@@ -953,7 +962,11 @@ static void beacon_command(const uint8_t *p, size_t n)
         return;
     }
     case BEACON_ERASE: beacon_stop(); result(CMD_BEACON, beacon_erase()); return;
+#if POKELDN_TOUCH_DISTRIBUTION
+    case BEACON_START: result(CMD_BEACON, ws175c_host_start()); return;
+#else
     case BEACON_START: beacon_stop(); result(CMD_BEACON, beacon_start()); return;
+#endif
     case BEACON_QUERY: beacon_query(); return;
     default: result(CMD_BEACON, ESP_ERR_NOT_SUPPORTED);
     }
@@ -982,6 +995,12 @@ static void standby_leave(void)
     xSemaphoreGive(s_standby_turn);
 }
 
+static bool takes_radio(uint8_t type)
+{
+    return type == CMD_HELLO || type == CMD_CHANNEL || type == CMD_SNIFF ||
+           type == CMD_STA_JOIN || type == CMD_STOP || type == CMD_AP_START;
+}
+
 static atomic_bool s_host_watched;    /* armed by CMD_ALIVE, disarmed by HELLO: an older host never sends it */
 
 static void command(uint8_t type, const uint8_t *p, size_t n)
@@ -989,8 +1008,7 @@ static void command(uint8_t type, const uint8_t *p, size_t n)
     atomic_store(&s_host_seen, esp_timer_get_time());
     standby_leave();
     wire_set_host_away(false);
-    if (atomic_load(&s_beacon_on) && (type == CMD_HELLO || type == CMD_CHANNEL || type == CMD_SNIFF ||
-                                      type == CMD_STA_JOIN || type == CMD_STOP || type == CMD_AP_START)) {
+    if (atomic_load(&s_beacon_on) && takes_radio(type)) {
         beacon_stop();
         go_idle();
     }
@@ -1126,6 +1144,53 @@ static void atom_echo_amp_off(void)
 }
 #endif
 
+#if POKELDN_TOUCH_DISTRIBUTION
+/* Keep AP state and the worker private. Page transitions are serialized
+   by distribution_ws175c.c, including explicit starts over the wire. */
+bool ws175c_radio_idle(void) { return atomic_load(&s_mode) == MODE_IDLE; }
+bool ws175c_radio_running(void) { return atomic_load(&s_beacon_on); }
+
+esp_err_t ws175c_radio_start(bool local)
+{
+    if (!beacon_image()) return ESP_ERR_NOT_FOUND;
+    standby_leave();
+    if (local && (!atomic_load(&s_host_seen) ||
+                  esp_timer_get_time() - atomic_load(&s_host_seen) > HOST_SILENT_US))
+        wire_set_host_away(true);
+    esp_err_t r = beacon_start();
+    if (r != ESP_OK) {
+        go_idle();
+        display_reset();
+    }
+    return r;
+}
+
+bool ws175c_radio_stop(bool local, bool live)
+{
+    if (local && atomic_load(&s_ap_stations) > 0) return false;
+    if (live) {
+        beacon_stop();
+        if (atomic_load(&s_beacon_busy)) return false;
+        go_idle();
+    }
+    display_reset();
+    return true;
+}
+
+static void distribution_command(uint8_t type, const uint8_t *p, size_t n)
+{
+    const bool changes_beacon = type == CMD_BEACON && n &&
+        ((p[0] == BEACON_WRITE && n >= 5) || (p[0] == BEACON_COMMIT && n == 3) ||
+         p[0] == BEACON_ERASE || p[0] == BEACON_START);
+    if (!ws175c_host_begin(takes_radio(type) || changes_beacon)) {
+        result(type, ESP_ERR_TIMEOUT);
+        return;
+    }
+    command(type, p, n);
+    ws175c_host_end();
+}
+#endif
+
 void app_main(void)
 {
 #if CONFIG_IDF_TARGET_ESP32 && defined(POKELDN_DISPLAY_ATOMECHO)
@@ -1156,13 +1221,25 @@ void app_main(void)
     ble_start();
 #endif
     beacon_load();   /* before the wire answers: a host's first BEACON QUERY must see the stored image */
-    wire_start(command);
+#if POKELDN_TOUCH_DISTRIBUTION
+    ws175c_distribution_init();
     board_controls_start();   /* shared bus and PMU before USB watch and BOOT sampling */
+    wire_start(distribution_command);
+#else
+    wire_start(command);
+    board_controls_start();
+#endif
     usbwatch_start();
     led_start(led_state, button_pressed);
+#if POKELDN_TOUCH_DISTRIBUTION
+    ws175c_distribution_ready(display_start(display_state));
+#else
     display_start(display_state);
+#endif
     send_info();
+#if !POKELDN_TOUCH_DISTRIBUTION
     bool beacon_due = beacon_image() != NULL;
+#endif
 
     int64_t last_status = 0;
     for (;;) {
@@ -1174,6 +1251,9 @@ void app_main(void)
         while (xQueueReceive(s_ap_joins, joined, 0) == pdTRUE) {
             if (atomic_load(&s_mode) == MODE_AP) ap_open_station(joined);
         }
+#if POKELDN_TOUCH_DISTRIBUTION
+        ws175c_distribution_poll();
+#else
         if (beacon_due && esp_timer_get_time() > BEACON_GRACE_US) {
             beacon_due = false;
             if (!atomic_load(&s_host_seen)) {
@@ -1181,6 +1261,7 @@ void app_main(void)
                 beacon_start();
             }
         }
+#endif
         if (atomic_load(&s_host_watched) && atomic_load(&s_mode) != MODE_IDLE &&
             esp_timer_get_time() - atomic_load(&s_host_seen) > HOST_SILENT_US) {
             atomic_store(&s_host_watched, false);

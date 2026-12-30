@@ -1,0 +1,164 @@
+name: Publish WS175C Plugin
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful dual firmware run ID built with plugin_build
+        required: true
+        type: string
+      publish:
+        description: Sign, publish the Release and commit both GitHub Raw manifests
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: ws175c-plugin
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'jimmyorz/pokeldn' && github.ref == 'refs/heads/feature/waveshare-amoled-175c'
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact_id: ${{ steps.fetch.outputs.artifact_id }}
+      digest: ${{ steps.fetch.outputs.digest }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pycryptodome==3.24.1 pyserial==3.5
+      - name: Fetch exact build and verify with a disposable key
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$RUN_ID" > run.json
+          gh api "$api/runs/$RUN_ID/artifacts" | jq -e '
+            [.artifacts[] | select(.name == "pokeldn-radio-ws175c" and .expired == false)]
+            | if length == 1 then .[0] else error("Expected one dual firmware artifact") end' > artifact.json
+          ARTIFACT_ID=$(jq -er .id artifact.json)
+          ARTIFACT_DIGEST=$(jq -er .digest artifact.json)
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          export ARTIFACT_ID ARTIFACT_DIGEST
+          gh api "$api/artifacts/$ARTIFACT_ID" > artifact.json
+          gh api "$api/artifacts/$ARTIFACT_ID/zip" > build.zip
+          printf 'artifact_id=%s\ndigest=%s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_OUTPUT"
+          python scripts/ws175c_smoke.py | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '.head_branch, .head_sha, .html_url' run.json >> "$GITHUB_STEP_SUMMARY"
+          printf 'Artifact %s · %s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: inputs.publish
+        with:
+          name: verified-ws175c
+          retention-days: 1
+          overwrite: true
+          path: |
+            build.zip
+            run.json
+            artifact.json
+
+  release:
+    needs: verify
+    if: inputs.publish
+    environment: ws175c-release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pycryptodome==3.24.1 pyserial==3.5
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-ws175c
+      - name: Read all existing versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > tags.txt
+      - id: pack
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_ID: ${{ needs.verify.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.verify.outputs.digest }}
+          SIGNING_KEY: ${{ secrets.WS175C_SIGNING_KEY }}
+          FINGERPRINT: ${{ vars.WS175C_FINGERPRINT }}
+        run: python scripts/ws175c_release.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ws175c-catalog
+          path: dist/catalog/*.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Publish a separate versioned Plugin release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          tag="ws175c-plugin-$VERSION"
+          gh release create "$tag" "dist/$tag.pokeplugin" \
+            dist/pokeldn-radio-ws175c.bin dist/pokeldn-radio-ws175c-notouch.bin --target "$GITHUB_SHA" \
+            --title "WS175C Plugin $VERSION" --notes-file dist/notes.md --latest=false
+
+  catalog:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: feature/waveshare-amoled-175c
+      - uses: actions/download-artifact@v8
+        with:
+          name: ws175c-catalog
+          path: dist/catalog
+      - name: Verify the published asset and update both Raw manifests together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="ws175c-plugin-$VERSION"
+          asset="$tag.pokeplugin"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset"
+          source=dist/catalog/pokeldn-source.json
+          updates=dist/catalog/ws175c.json
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |
+            jq -er --arg name "$asset" 'select(.draft == false) | .assets[] | select(.name == $name) | .digest')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          jq -e --arg v "$VERSION" --arg url "$url" --arg sha "${digest#sha256:}" '
+            .schema == 1 and (.plugins | length) == 1 and
+            (.plugins[0] | .id == "jimmyorz-ws175c" and .version == $v and .download == $url and .sha256 == $sha)' "$source"
+          jq -e --arg v "$VERSION" --arg url "$url" '.version == $v and .url == $url' "$updates"
+          if [[ -e pokeldn-source.json || -e ws175c.json ]]; then
+            old=$(jq -er 'select((.plugins | length) == 1 and .plugins[0].id == "jimmyorz-ws175c")
+              | .plugins[0].version' pokeldn-source.json)
+            jq -e --arg old "$old" '.version == $old' ws175c.json
+            if cmp -s "$source" pokeldn-source.json && cmp -s "$updates" ws175c.json; then exit 0; fi
+            [[ "$old" != "$VERSION" && "$(printf '%s\n' "$old" "$VERSION" | sort -V | tail -1)" == "$VERSION" ]]
+          fi
+          cp "$source" "$updates" .
+          git add -- pokeldn-source.json ws175c.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update WS175C Plugin catalog to $VERSION" \
+            -m "Update the source and update manifests for $tag."
+          git push origin HEAD:refs/heads/feature/waveshare-amoled-175c

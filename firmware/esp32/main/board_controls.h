@@ -23,3 +23,9 @@ static inline bool board_usb_detached(bool was_detached)
 }
 static inline bool board_update_prompt(void) { return false; }
 #endif
+
+#if POKELDN_TOUCH_DISTRIBUTION
+uint32_t board_touch_wakes(bool off);
+#else
+static inline uint32_t board_touch_wakes(bool off) { (void)off; return 0; }
+#endif

@@ -103,3 +103,12 @@ EVAL_RUN_NOTES.txt
 /gui/client/
 # The ARM-only Unicorn scripts/build_unicorn.py builds, with its source.
 /gui/unicorn/
+
+# Only the WS175C distribution sources belong in the tree.
+!/plugins/
+/plugins/*
+!/plugins/ws175c/
+/plugins/ws175c/*
+!/plugins/ws175c/plugin.py
+!/plugins/ws175c/plugin.toml
+!/plugins/ws175c/README.md

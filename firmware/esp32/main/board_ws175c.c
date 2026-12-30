@@ -6,6 +6,9 @@
 #include "nvs.h"
 #include "board_controls.h"
 #include "board_ws175c.h"
+#if POKELDN_TOUCH_DISTRIBUTION
+#include "touch_ws175c.h"
+#endif
 
 #define PA 46
 
@@ -37,6 +40,9 @@ void board_controls_start(void)
     };
     if (i2c_new_master_bus(&config, &bus) == ESP_OK)
         i2c_master_bus_add_device(bus, &axp, &pmu);
+#if POKELDN_TOUCH_DISTRIBUTION
+    ws175c_touch_start();
+#endif
 }
 
 i2c_master_bus_handle_t ws175c_bus(void) { return bus; }

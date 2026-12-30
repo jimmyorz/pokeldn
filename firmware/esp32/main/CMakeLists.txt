@@ -15,6 +15,11 @@ endif()
 # M5Stack StickS3's ST7789P3 and its ES8311 speaker, ESP32-S3).
 # docs/hardware_esp32.md, The screen.
 set(POKELDN_DISPLAY "$ENV{POKELDN_DISPLAY}")
+# Both WS175C builds share the hardware macro. INFO distinguishes their firmware.
+if(POKELDN_DISPLAY STREQUAL "WS175C-notouch")
+    set(ws175c_notouch 1)
+    set(POKELDN_DISPLAY WS175C)
+endif()
 if(idf_target STREQUAL "esp32s2" AND NOT POKELDN_DISPLAY)
     set(POKELDN_DISPLAY NONE)
 elseif(NOT POKELDN_DISPLAY)
@@ -28,6 +33,10 @@ elseif(POKELDN_DISPLAY STREQUAL "IDEASPARK19" AND idf_target STREQUAL "esp32")
     set(panel_driver esp_driver_spi)
 elseif(POKELDN_DISPLAY STREQUAL "WS175C" AND idf_target STREQUAL "esp32s3")
     set(panel_source "panel_co5300.c" "board_ws175c.c" "speaker_es8311.c" "sfx.c")
+    if(NOT ws175c_notouch)
+        list(APPEND panel_source "touch_ws175c.c" "distribution_ws175c.c")
+        set(touch_distribution 1)
+    endif()
     set(panel_driver esp_driver_spi esp_driver_i2c esp_driver_i2s)
     set(speaker 1)
 elseif(POKELDN_DISPLAY STREQUAL "SZPI" AND idf_target STREQUAL "esp32s3")
@@ -46,7 +55,7 @@ elseif(POKELDN_DISPLAY STREQUAL "OLED" AND NOT idf_target STREQUAL "esp32s2")
     set(panel_source "panel_oled.c")
     set(panel_driver esp_driver_i2c)
 else()
-    message(FATAL_ERROR "POKELDN_DISPLAY=${POKELDN_DISPLAY}: OLED, E32R40T, IDEASPARK19, ATOMECHO or NONE on the esp32 target, SZPI, WS175C or STICKS3 on esp32s3, or NONE on esp32s2")
+    message(FATAL_ERROR "POKELDN_DISPLAY=${POKELDN_DISPLAY}: OLED, E32R40T, IDEASPARK19, ATOMECHO or NONE on the esp32 target, SZPI, WS175C, WS175C-notouch or STICKS3 on esp32s3, or NONE on esp32s2")
 endif()
 
 if(DEFINED ENV{POKELDN_BLE})
@@ -62,11 +71,18 @@ idf_component_register(
     PRIV_REQUIRES esp_app_format esp_wifi wpa_supplicant ${wire_driver} esp_driver_ledc esp_driver_gpio ${panel_driver} esp_timer nvs_flash esp_event mbedtls zstd ${ble_component})
 
 string(TOLOWER "${POKELDN_DISPLAY}" display_name)
+if(ws175c_notouch)
+    set(display_name ws175c_notouch)
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE POKELDN_DISPLAY_${POKELDN_DISPLAY}
                            POKELDN_DISPLAY_NAME="${display_name}"
                            POKELDN_FIRMWARE_VERSION="${POKELDN_FIRMWARE_VERSION}")
 if(speaker)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE POKELDN_SPEAKER=1)
+endif()
+
+if(touch_distribution)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE POKELDN_TOUCH_DISTRIBUTION=1)
 endif()
 
 # A diagnostic build: POKELDN_USB_BEACON=1 in the environment of idf.py (usbwatch.c).

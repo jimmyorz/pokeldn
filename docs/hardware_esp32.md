@@ -131,6 +131,10 @@ Standby current has not been measured.
 ## Portable beacon
 
 From firmware 1.8.0 the board stores one LDN advertisement cycle in NVS and sends it with no host.
+The default touch build of the [Waveshare 1.75C](#the-waveshare-esp32-s3-touch-amoled-175c) starts on the main page
+and skips the boot timer. Distribution starts only when the user swipes to the second page
+or the host explicitly requests it. The following automatic start also applies to the WS175C non-touch build.
+
 With an image stored and no host command in the 3 s after power-up, it starts the image's access
 point, replays up to four screen commands, and sends one advertisement every `interval_ms` (100),
 moving to the next fragment every `dwell_ms` (500). HELLO, CHANNEL, SNIFF, STA_JOIN, STOP and
@@ -545,8 +549,15 @@ The [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-
 has an ESP32-S3R8, 32 MB flash, 8 MB PSRAM and a round 466x466 AMOLED. The host link is the S3's
 native USB. Both battery options use the same image.
 
-Set `POKELDN_DISPLAY=WS175C` in the environment before [building](#building-and-flashing) for
-`esp32s3`. Flash the merged `pokeldn-radio-ws175c.bin` at `0x0`. Avoid the generic S3 image:
+Choose a build for `esp32s3` before [building](#building-and-flashing). Use a separate build
+directory for each. Flash one merged image at `0x0`.
+
+| POKELDN_DISPLAY | Merged image | INFO |
+|---|---|---|
+| `WS175C` (touch) | `pokeldn-radio-ws175c.bin` | `display=ws175c` |
+| `WS175C-notouch` | `pokeldn-radio-ws175c-notouch.bin` | `display=ws175c_notouch` |
+
+Avoid the generic S3 image:
 its OLED probe uses GPIO8 and GPIO9, the speaker's data and bit clock on this board.
 
 | part | pins |
@@ -554,13 +565,24 @@ its OLED probe uses GPIO8 and GPIO9, the speaker's data and bit clock on this bo
 | CO5300 on SPI2, QSPI at 40 MHz | D0–D3 on GPIO4–7, SCLK 38, CS 12, RST 1 |
 | AXP2101 at `0x34` and ES8311 at `0x18`, shared I2C | SDA 15, SCL 14 |
 | ES8311, I2S | MCLK 16, BCLK 9, WS 45, DOUT 8 |
+| CST9217 at `0x5a`, shared I2C | SDA 15, SCL 14, INT 11, RST 2 |
 | Speaker amplifier | GPIO46, active high |
 | BOOT | GPIO0, active low |
 | PWR | AXP2101 PWRON |
 
 `panel_co5300.c` centres the 128x64 frame at 3x (384x192), with `#47AEFA` on pure black
-(`#000000`). It skips six hidden columns and dims the panel directly. This build leaves the
-touch controller and status LED unused.
+(`#000000`). It skips six hidden columns and dims the panel directly. The status LED is unused.
+
+On the touch build, swipe left or right while idle to open **Auto Distribution**. The first touch on a dark
+screen only wakes it. The two dots below the frame show the current page. The second page
+starts the [portable beacon](#portable-beacon) from the single image saved in NVS. It shows
+`No Gift Stored` without an image or `Start Failed` on a startup error. Swipe back to stop
+broadcasting without erasing the image. Wait for a connected console to disconnect before
+swiping back. Swipes cannot interrupt a host trade.
+
+An explicit host beacon start also opens the second page. When the host takes the radio
+or replaces or erases the image, the board returns to the main page. Ordinary host-driven
+distribution stays on the main page. The board never saves the page selection.
 
 BOOT acts on release. The setting prompts appear above the frame while the button is held.
 After release the panel shows the result for two seconds. Both settings survive a restart.
@@ -581,11 +603,10 @@ appears if the battery is absent or the reading is invalid. The power key, charg
 USB supply detection are independent of the readout.
 
 If the AXP2101 reports a battery and no valid USB supply, the USB watchdog skips the restart
-on a stalled link. It re-arms when USB frames resume. Unplugging USB alone does not start a
-[portable beacon](#portable-beacon). Start it before unplugging, or boot with a stored image
-and no host commands for the first three seconds.
+on a stalled link. It re-arms when USB frames resume. Unplugging USB does not change pages.
+The touch build always boots on the main page, even with a stored image.
 
-The firmware builds with ESP-IDF v6.1. Display, audio, battery operation and Switch communication
+The firmware builds with ESP-IDF v6.1. Display, touch, audio, battery operation and Switch communication
 still need verification on the board.
 
 ### The Atom Echo
