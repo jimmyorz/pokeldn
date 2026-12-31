@@ -39,7 +39,10 @@ Never flash an Actions ZIP or a `.pokeplugin` directly.
 
 ## Build and publish
 
-Use `feature/waveshare-amoled-175c` for both workflows. Normal builds default to `both` and also support
+Use `feature/waveshare-amoled-175c` for both workflows. The firmware build uses the fork commit
+selected when the workflow starts. Sync upstream changes separately before building if needed.
+
+Normal builds default to `both` and also support
 `ws175c` and `ws175c-notouch` individually. For local builds use separate build directories and set
 `POKELDN_DISPLAY=WS175C` or `POKELDN_DISPLAY=WS175C-notouch`.
 
@@ -71,16 +74,16 @@ If the repository or branch is renamed, update the source URL, plugin updates UR
 ### Release steps
 
 1. Run the WS175C build with `plugin_build` selected. It overrides `variant` and builds both images
-   without publishing. The fourth number starts at 1 for each upstream firmware version and
+   without publishing. The fourth number starts at 1 for each three-part firmware version in the fork and
    advances only when a matching release tag exists. For example, test builds use `1.16.0.1` until
-   `ws175c-plugin-1.16.0.1` is tagged. The next build uses `1.16.0.2`, and a new upstream version
+   `ws175c-plugin-1.16.0.1` is tagged. The next build uses `1.16.0.2`, and `1.16.1`
    starts at `1.16.1.1`. Only the CI workspace changes. Run numbers remain in the build metadata.
 2. In **Publish WS175C Plugin**, enter the successful build run ID and leave `publish` off to verify
    the artifact. Check the run, commits, artifact ID and hashes. Run again with the same ID and
    select `publish` to release. Verification and signing both check the next available version.
    If another build has already claimed it, start a new firmware build and use its new run ID.
 3. The release contains the signed plugin and both merged images. The images match `radio.bin`
-   and `radio-notouch.bin` inside the package. Its `build.json` records both source commits, the
+   and `radio-notouch.bin` inside the package. Its `build.json` records the firmware commit, the
    packaging commit, build run, artifact and hashes. The release tag points to the packaging commit.
 4. After checking the published package digest, the workflow commits `pokeldn-source.json` and
    `ws175c.json` together. GitHub Raw may cache the previous files. If only the catalog job fails,

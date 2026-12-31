@@ -91,17 +91,16 @@ def prepare(folder, archive, run, artifact):
         require(sorted(z.namelist()) == sorted(names + ["revisions.txt"])
                 and sum(i.file_size for i in z.infolist()) < 2**22, "Unexpected archive contents")
         lines = z.read("revisions.txt").decode().splitlines()
-        require(len(lines) == 4 + len(names) and lines[0] == "branch=" + BRANCH
+        require(len(lines) == 3 + len(names) and lines[0] == "branch=" + BRANCH
                 and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"])
                 and lines[1] == "fork=" + run["head_sha"]
-                and re.fullmatch(r"upstream=[0-9a-f]{40}", lines[2])
-                and lines[3] == f"plugin_run={run['id']}.{run['run_attempt']}",
+                and lines[2] == f"plugin_run={run['id']}.{run['run_attempt']}",
                 "Wrong revisions or stale plugin_build provenance")
         for index, (suffix, display) in enumerate(VARIANTS.items()):
             name = names[index]
             image = z.read(name)
             hashes[name] = hashlib.sha256(image).hexdigest()
-            require(lines[4 + index] == hashes[name] + "  " + name, "Wrong binary hash: " + name)
+            require(lines[3 + index] == hashes[name] + "  " + name, "Wrong binary hash: " + name)
             radio = folder / f"radio{suffix}.bin"
             radio.write_bytes(image)
             versions.add(check_image(radio, tags, display))
@@ -110,7 +109,7 @@ def prepare(folder, archive, run, artifact):
     (folder / "plugin.py").write_bytes((TEMPLATE / "plugin.py").read_bytes())
     manifest = (TEMPLATE / "plugin.toml").read_text().replace("@VERSION@", version)
     (folder / "plugin.toml").write_text(manifest)
-    meta = dict(version=version, branch=BRANCH, fork=run["head_sha"], upstream=lines[2].split("=")[1], sha256=hashes,
+    meta = dict(version=version, branch=BRANCH, fork=run["head_sha"], sha256=hashes,
                 repository=REPO, workflow=run["workflow_id"], run_number=run["run_number"],
                 attempt=run["run_attempt"], run=run["id"], artifact=artifact["id"], archive_digest=artifact["digest"],
                 packaging=os.environ["GITHUB_SHA"])
@@ -147,7 +146,7 @@ def package(folder, meta, key, fingerprint, out):
         "For manual installation, flash one merged image at `0x0`. "
         "Use `pokeldn-radio-ws175c.bin` for touch or `pokeldn-radio-ws175c-notouch.bin` for non-touch.\n\n"
         f"- [Firmware build]({BASE}/actions/runs/{meta['run']}) · artifact {meta['artifact']}\n"
-        f"- Fork `{meta['fork']}` + upstream `{meta['upstream']}`\n"
+        f"- Firmware source `{meta['fork']}`\n"
         f"- Plugin source `{meta['packaging']}`\n"
         + "".join(f"- {name} SHA-256 `{digest}`\n" for name, digest in meta["sha256"].items())
         + f"- Package SHA-256 `{entry.sha256}`\n- Ed25519 `{fingerprint}`\n")

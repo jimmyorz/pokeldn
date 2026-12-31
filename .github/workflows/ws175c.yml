@@ -30,17 +30,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Integrate upstream main in this workspace only
+      - name: Verify and record the fork commit
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git fetch --no-tags https://github.com/Decryptu/pokeldn.git refs/heads/main
-          upstream=$(git rev-parse FETCH_HEAD)
-          printf 'branch=%s\nfork=%s\nupstream=%s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA" "$upstream" | tee revisions.txt
-          cat revisions.txt >> "$GITHUB_STEP_SUMMARY"
-          if ! git -c user.name=CI -c user.email=ci@localhost merge --no-commit --no-ff "$upstream"; then
-            git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'branch=%s\nfork=%s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA" | tee revisions.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Build WS175C only
         env:
           VARIANT: ${{ inputs.variant }}
