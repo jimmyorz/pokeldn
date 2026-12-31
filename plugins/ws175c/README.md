@@ -71,11 +71,14 @@ If the repository or branch is renamed, update the source URL, plugin updates UR
 ### Release steps
 
 1. Run the WS175C build with `plugin_build` selected. It overrides `variant` and builds both images
-   without publishing. It appends the run number to the three-part version in the CI workspace only,
-   for example `1.16.0.7`. Use numbers and dots only. Start a new run for a new revision.
+   without publishing. The fourth number starts at 1 for each upstream firmware version and
+   advances only when a matching release tag exists. For example, test builds use `1.16.0.1` until
+   `ws175c-plugin-1.16.0.1` is tagged. The next build uses `1.16.0.2`, and a new upstream version
+   starts at `1.16.1.1`. Only the CI workspace changes. Run numbers remain in the build metadata.
 2. In **Publish WS175C Plugin**, enter the successful build run ID and leave `publish` off to verify
    the artifact. Check the run, commits, artifact ID and hashes. Run again with the same ID and
-   select `publish` to release. The version must exceed all previous `ws175c-plugin-*` tags.
+   select `publish` to release. Verification and signing both check the next available version.
+   If another build has already claimed it, start a new firmware build and use its new run ID.
 3. The release contains the signed plugin and both merged images. The images match `radio.bin`
    and `radio-notouch.bin` inside the package. Its `build.json` records both source commits, the
    packaging commit, build run, artifact and hashes. The release tag points to the packaging commit.

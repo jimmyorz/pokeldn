@@ -1,4 +1,4 @@
-"""Offline publication rehearsal with a real build.zip, run.json and artifact.json in cwd."""
+"""Offline publication rehearsal with a real build.zip, run.json and artifact.json and tags.txt in cwd."""
 import base64
 import functools
 import http.server
@@ -12,16 +12,17 @@ from unittest.mock import patch
 
 from ws175c_release import (ARTIFACT, VARIANTS, ECC, SOURCE, board, check_image, check_version, package,
                             plugin_sources, plugin_store, prepare)
+from scripts.ws175c_version import PREFIX, next_version
 from pokeldn import plugins
 from pokeldn.app import i18n, paths, plugin_updates, update
 
 
-def reject_invalid_builds(root, image, version, number):
-    base = version.rsplit(".", 1)[0]
+def reject_invalid_builds(root, image, version, tags):
+    base, revision = version.rsplit(".", 1)
     for invalid in (base, version + "-ws1", version + "-touch", version + ".1",
-                    base + ".0", base + "." + str(number + 1)):
+                    base + ".0", base + "." + str(int(revision) + 1)):
         try:
-            check_version(invalid, number)
+            check_version(invalid, tags)
         except ValueError:
             continue
         raise AssertionError(f"Accepted invalid version {invalid}")
@@ -31,20 +32,36 @@ def reject_invalid_builds(root, image, version, number):
         bad = root / "wrong-chip.bin"
         bad.write_bytes(damaged)
         try:
-            check_image(bad, number, "ws175c")
+            check_image(bad, tags, "ws175c")
         except ValueError as error:
             assert "ESP32-S3" in str(error)
         else:
             raise AssertionError("Accepted an image for a different chip")
 
 
+def check_revisions():
+    tags = ["v9.9.9", PREFIX + "1.15.0.35"]
+    for _ in range(2):
+        assert next_version("1.16.0", tags) == "1.16.0.1"
+    tags += [PREFIX + "1.16.0.10", PREFIX + "1.16.0.9"]
+    assert next_version("1.16.0", tags) == "1.16.0.11"
+    assert next_version("1.16.1", tags) == "1.16.1.1"
+    for invalid in ("1.16.0.10", "1.16.0.12", "1.15.0.36"):
+        try:
+            check_version(invalid, tags)
+        except ValueError:
+            continue
+        raise AssertionError(f"Accepted stale or skipped version {invalid}")
+
+
 def exercise(root):
+    check_revisions()
     folder = root / "input"
     folder.mkdir()
     run = json.loads(Path("run.json").read_text())
     artifact = json.loads(Path("artifact.json").read_text())
     meta = prepare(folder, Path("build.zip"), run, artifact)
-    reject_invalid_builds(root, folder / "radio.bin", meta["version"], run["run_number"])
+    reject_invalid_builds(root, folder / "radio.bin", meta["version"], Path("tags.txt").read_text().splitlines())
     key = ECC.generate(curve="Ed25519")
     fingerprint = plugin_store.fingerprint(base64.b64encode(key.public_key().export_key(format="raw")))
     signed = package(folder, meta, key, fingerprint, root)
@@ -108,7 +125,7 @@ def exercise(root):
             loaded = plugins.reload()
             assert next(p for p in loaded if p.id == pkg.id).version == pkg.version
             assert not plugin_updates.check(loaded, [source])
-            base = pkg.version.rsplit(".", 1)[0]
+            base, revision = pkg.version.rsplit(".", 1)
             for suffix, display in VARIANTS.items():
                 fw = plugins.firmware(display)
                 assert fw.sprite is None and fw.plugin == pkg.id
@@ -121,7 +138,7 @@ def exercise(root):
                 assert board.update_for(base, info.kind, info.chip) == pkg.version
                 assert not board.update_for(pkg.version, info.kind, info.chip)
                 assert not board.update_for(base, info.kind, "ESP32-C3")
-                assert not board.update_for(f"{base}.{run['run_number'] + 1}", info.kind, info.chip)
+                assert not board.update_for(f"{base}.{int(revision) + 1}", info.kind, info.chip)
             for locale, labels in (("en", ("Touch", "Non-touch")),
                                    ("zh-TW", ("觸控版", "非觸控版")),
                                    ("zh-Hant", ("觸控版", "非觸控版")),

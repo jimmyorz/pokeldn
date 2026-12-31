@@ -54,6 +54,7 @@ jobs:
           gh api "$api/artifacts/$ARTIFACT_ID" > artifact.json
           gh api "$api/artifacts/$ARTIFACT_ID/zip" > build.zip
           printf 'artifact_id=%s\ndigest=%s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_OUTPUT"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > tags.txt
           python scripts/ws175c_smoke.py | tee -a "$GITHUB_STEP_SUMMARY"
           jq -r '.head_branch, .head_sha, .html_url' run.json >> "$GITHUB_STEP_SUMMARY"
           printf 'Artifact %s · %s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"

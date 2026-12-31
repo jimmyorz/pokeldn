@@ -16,12 +16,12 @@ from Crypto.PublicKey import ECC
 from gui import board
 from pokeldn.app import plugin_sources, plugin_store
 from scripts import plugin_source
+from scripts.ws175c_version import PREFIX, next_version
 
 REPO = "jimmyorz/pokeldn"
 BRANCH = "feature/waveshare-amoled-175c"
 ARTIFACT = "pokeldn-radio-ws175c"
 VARIANTS = {"": "ws175c", "-notouch": "ws175c_notouch"}
-PREFIX = "ws175c-plugin-"
 BASE = f"https://github.com/{REPO}"
 SOURCE = "https://raw.githubusercontent.com/jimmyorz/pokeldn/refs/heads/feature/waveshare-amoled-175c/pokeldn-source.json"
 TEMPLATE = ROOT / "plugins/ws175c"
@@ -32,13 +32,12 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def check_version(version, run_number):
-    require(re.fullmatch(r"(?:(?:0|[1-9][0-9]{0,8})\.){3}[1-9][0-9]{0,8}", version),
-            "Expected a four-part numeric Plugin firmware version")
-    require(version.rsplit(".", 1)[1] == str(run_number), "Wrong build number")
+def check_version(version, tags):
+    expected = next_version(version.rsplit(".", 1)[0], tags)
+    require(version == expected, f"Expected {expected}, got {version}. Start a new plugin_build run.")
 
 
-def check_image(path, run_number, display):
+def check_image(path, tags, display):
     data = path.read_bytes()
     # WS175C uses IDF single-app-large with the factory app at 0x10000.
     require(data[0x8040:0x8044] == b"\xaa\x50\0\0" and
@@ -64,7 +63,7 @@ def check_image(path, run_number, display):
             and project == "pokeldn_radio" and board.image_kind(str(path)) == "radio_" + display
             and re.search(rb"pokeldn-radio esp32s3 version=%s [^\0]* display=" + display.encode() + rb"(?: |\0)",
                           data[0x10000:]), "Wrong radio or INFO display")
-    check_version(version, run_number)
+    check_version(version, tags)
     return version
 
 
@@ -86,6 +85,7 @@ def prepare(folder, archive, run, artifact):
             "Wrong artifact or archive digest")
     names = [ARTIFACT + suffix + ".bin" for suffix in VARIANTS]
     hashes = {}
+    tags = Path("tags.txt").read_text().splitlines()
     versions = set()
     with zipfile.ZipFile(archive) as z:
         require(sorted(z.namelist()) == sorted(names + ["revisions.txt"])
@@ -104,7 +104,7 @@ def prepare(folder, archive, run, artifact):
             require(lines[4 + index] == hashes[name] + "  " + name, "Wrong binary hash: " + name)
             radio = folder / f"radio{suffix}.bin"
             radio.write_bytes(image)
-            versions.add(check_image(radio, run["run_number"], display))
+            versions.add(check_image(radio, tags, display))
     require(len(versions) == 1, "Mismatched firmware versions")
     version = versions.pop()
     (folder / "plugin.py").write_bytes((TEMPLATE / "plugin.py").read_bytes())
@@ -161,10 +161,6 @@ if __name__ == "__main__":
         folder = Path(tmp)
         meta = prepare(folder, Path("build.zip"), json.loads(Path("run.json").read_text()),
                        json.loads(Path("artifact.json").read_text()))
-        for tag in Path("tags.txt").read_text().splitlines():
-            if tag.startswith(PREFIX):
-                require(board.version_key(meta["version"]) > board.version_key(tag[len(PREFIX):]),
-                        f"Firmware must be newer than {tag}")
         package(folder, meta, ECC.import_key(os.environ.pop("SIGNING_KEY")),
                 os.environ["FINGERPRINT"], out)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:

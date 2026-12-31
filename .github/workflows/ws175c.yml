@@ -9,7 +9,7 @@ on:
         options: [both, ws175c, ws175c-notouch]
         default: both
       plugin_build:
-        description: Prepare both firmware images with a four-part version (no Release)
+        description: Prepare both firmware images with the next release version (no Release)
         type: boolean
         default: false
 
@@ -49,11 +49,10 @@ jobs:
           cd firmware/esp32
           if [[ "${{ inputs.plugin_build }}" == true ]]; then
             VARIANT=both
-            base=$(cat version.txt)
-            [[ "$base" =~ ^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$ ]]
-            [[ "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
-            (( ${#base} + 1 + ${#GITHUB_RUN_NUMBER} <= 31 ))
-            printf '%s.%s\n' "$base" "$GITHUB_RUN_NUMBER" > version.txt
+            set -eo pipefail
+            version=$(git tag --list 'ws175c-plugin-*' | python "$GITHUB_WORKSPACE/scripts/ws175c_version.py" version.txt)
+            printf '%s\n' "$version" > version.txt
+            echo "WS175C candidate: $version" >> "$GITHUB_STEP_SUMMARY"
             printf 'plugin_run=%s.%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_WORKSPACE/revisions.txt"
           fi
           case "$VARIANT" in
