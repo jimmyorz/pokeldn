@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "jimmyorz • WS175C",
+  "homepage": "https://github.com/jimmyorz/pokeldn/releases/tag/ws175c-plugin-1.16.0.1",
+  "plugins": [
+    {
+      "id": "jimmyorz-ws175c",
+      "name": "WS175C Firmware",
+      "version": "1.16.0.1",
+      "description": "Custom firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.75C, including touch and non-touch variants.",
+      "author": "jimmyorz",
+      "api": "1.15",
+      "download": "https://github.com/jimmyorz/pokeldn/releases/download/ws175c-plugin-1.16.0.1/ws175c-plugin-1.16.0.1.pokeplugin",
+      "sha256": "bc2d29dd2b7c835c1bb6285c48f82d84de44467f08f3c8295cb56e3ead9d31d7",
+      "size": 1043667,
+      "homepage": "https://github.com/jimmyorz/pokeldn"
+    }
+  ]
+}
